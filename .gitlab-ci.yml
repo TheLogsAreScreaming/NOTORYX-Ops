@@ -8,6 +8,15 @@
 # Release builds use CI_JOB_TOKEN (automatic) to publish to
 # notoryx1/notoryx-ops-releases in the same group.
 
+# One pipeline per change: a branch with an open merge request runs only the merge request
+# pipeline, not a second, identical one for the push. Halves the CI minutes merge requests use.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
+      when: never
+    - when: always
+
 stages:
   - test
   - build
