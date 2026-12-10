@@ -49,7 +49,7 @@ dashboard:
     key: npm-$CI_COMMIT_REF_SLUG
     paths: [web/node_modules/]
   script:
-    - cd web && npm ci && npm run build
+    - cd web && npm ci && npm test && npm run build
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
