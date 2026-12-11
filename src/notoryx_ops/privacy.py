@@ -28,8 +28,8 @@ class Flow:
 
 
 FLOWS: tuple[Flow, ...] = (
-    Flow("alerts", "Alerts to Discord or a webhook", "Alert text: repeater names, battery, how long a node has been quiet.",
-         True, ("alerts",), lambda c: bool(c.discord_webhook or c.webhook_url), "Settings › Alerts"),
+    Flow("alerts", "Alerts to Discord, ntfy or a webhook", "Alert text: repeater names, battery, how long a node has been quiet.",
+         True, ("alerts",), lambda c: bool(c.discord_webhook or c.ntfy_url or c.webhook_url), "Settings › Alerts"),
     Flow("mqtt_in", "MQTT observer feeds", "A sign-in to each broker you add. Packets only come in; nothing is published.",
          False, ("mqtt_ingest",), lambda c: bool(c.mqtt), "Settings › MQTT brokers"),
     Flow("homeassistant", "Home Assistant", "Station and fleet sensor values to your MQTT broker.",

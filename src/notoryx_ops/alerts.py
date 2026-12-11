@@ -1,4 +1,4 @@
-"""Alert rules and delivery to Discord or a webhook."""
+"""Alert rules and delivery to Discord, ntfy or a webhook."""
 
 from __future__ import annotations
 
@@ -203,24 +203,60 @@ class Alerts:
 
     async def deliver(self, alert_id: int) -> None:
         a = self.store.one("SELECT * FROM alerts WHERE id = ?", (alert_id,))
-        if not a or not (self.cfg.discord_webhook or self.cfg.webhook_url):
+        if not a or not channels(self.cfg):
             return
-        ok = True
-        if self.cfg.discord_webhook:
-            icon = {"danger": "🔴", "warning": "🟠"}.get(a["severity"], "🔵")
-            ok &= await asyncio.to_thread(
-                post_json, self.cfg.discord_webhook, {"content": f"{icon} {self.cfg.name}: {a['message']}"}, None)
-        if self.cfg.webhook_url:
-            body = {"event": "alert", "station": self.cfg.name, **{k: a[k] for k in
-                    ("id", "kind", "subject", "severity", "message", "created_at")}}
-            ok &= await asyncio.to_thread(post_json, self.cfg.webhook_url, body, self.cfg.webhook_secret or None)
-        if ok:
+        body = {"event": "alert", "station": self.cfg.name, **{k: a[k] for k in
+                ("id", "kind", "subject", "severity", "message", "created_at")}}
+        sent = await asyncio.to_thread(send, self.cfg, a["message"], a["severity"], body)
+        if all(sent.values()):
             self.store.x("UPDATE alerts SET delivered = 1 WHERE id = ?", (alert_id,))
 
 
-def post_json(url: str, body: dict[str, Any], secret: str | None) -> bool:
+ICONS = {"danger": "🔴", "warning": "🟠", "test": "✅"}  # Discord; anything else is 🔵
+NTFY_LOOK = {"danger": (4, "red_circle"), "warning": (3, "orange_circle"), "test": (3, "white_check_mark")}
+
+
+def channels(cfg: Config) -> list[str]:
+    """The alert channels that are set up, in delivery order."""
+    return [name for name, on in (("discord", cfg.discord_webhook), ("ntfy", cfg.ntfy_url), ("webhook", cfg.webhook_url)) if on]
+
+
+def send(cfg: Config, message: str, severity: str, body: dict[str, Any]) -> dict[str, bool]:
+    """Send one alert to every channel that is set up. Returns whether each one took it."""
+    out: dict[str, bool] = {}
+    if cfg.discord_webhook:
+        icon = ICONS.get(severity, "🔵")
+        out["discord"] = post_json(cfg.discord_webhook, {"content": f"{icon} {cfg.name}: {message}"}, None)
+    if cfg.ntfy_url:
+        out["ntfy"] = post_ntfy(cfg.ntfy_url, cfg.ntfy_token, cfg.name, message, severity)
+    if cfg.webhook_url:
+        out["webhook"] = post_json(cfg.webhook_url, body, cfg.webhook_secret or None)
+    return out
+
+
+def ntfy_parts(url: str) -> tuple[str, str]:
+    """Split an ntfy topic URL (https://ntfy.sh/my-topic) into the server and the topic."""
+    base, _, topic = url.rstrip("/").rpartition("/")
+    if "://" not in base or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic):
+        raise ValueError("an ntfy topic URL looks like https://ntfy.sh/your-topic")
+    return base, topic
+
+
+def post_ntfy(url: str, token: str, title: str, message: str, severity: str) -> bool:
+    """Publish as JSON, so names in any language survive (HTTP headers can't carry them)."""
+    try:
+        base, topic = ntfy_parts(url)
+    except ValueError as exc:
+        log.warning("alert delivery failed: %s", exc)
+        return False
+    priority, tag = NTFY_LOOK.get(severity, (2, "large_blue_circle"))
+    body = {"topic": topic, "title": title, "message": message, "priority": priority, "tags": [tag]}
+    return post_json(base, body, None, {"Authorization": f"Bearer {token}"} if token else None)
+
+
+def post_json(url: str, body: dict[str, Any], secret: str | None, extra: dict[str, str] | None = None) -> bool:
     data = json.dumps(body).encode()
-    headers = {"Content-Type": "application/json", "User-Agent": "notoryx-ops"}
+    headers = {"Content-Type": "application/json", "User-Agent": "notoryx-ops", **(extra or {})}
     if secret:
         headers["X-Notoryx-Signature"] = "sha256=" + hmac.new(secret.encode(), data, hashlib.sha256).hexdigest()
     try:

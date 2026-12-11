@@ -100,6 +100,7 @@ function totalsStatus(n: any, ticked: boolean, saved: boolean): string {
 }
 
 const CHANNEL_HELP = "Public, a #hashtag channel, or a private channel as Name=32 hex digits.";
+const CHANNEL_NAMES: Record<string, string> = { discord: "Discord", ntfy: "ntfy", webhook: "Webhook" };
 
 export default function Settings() {
   const units = useUnits();
@@ -110,6 +111,8 @@ export default function Settings() {
   const [newChan, setNewChan] = useState("");
   const [token, setTok] = useState<string | null>(null);
   const [discord, setDiscord] = useState<string | null>(null);
+  const [ntfyUrl, setNtfyUrl] = useState<string | null>(null);
+  const [ntfyTok, setNtfyTok] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [mqttPw, setMqttPw] = useState<Record<number, string | null>>({});
   const [metricsTok, setMetricsTok] = useState<string | null>(null);
@@ -153,7 +156,7 @@ export default function Settings() {
       integrations: { ...s.integrations, metrics_token: metricsTok, stats_push_token: statsTok },
       homeassistant: { ...s.homeassistant, password: haPw },
       postgres: { enabled: s.postgres.enabled, dsn: pgDsn },
-      alerts: { webhook_url: s.alerts.webhook_url, discord_webhook: discord, webhook_secret: secret, radio_lost_minutes: s.alerts.radio_lost_minutes },
+      alerts: { webhook_url: s.alerts.webhook_url, discord_webhook: discord, ntfy_url: ntfyUrl, ntfy_token: ntfyTok, webhook_secret: secret, radio_lost_minutes: s.alerts.radio_lost_minutes },
       mqtt: s.mqtt.map((m: any, i: number) => ({ ...m, password: mqttPw[i] === undefined ? null : mqttPw[i] })),
     };
     api("/api/settings", { method: "PUT", body })
@@ -179,7 +182,7 @@ export default function Settings() {
   }
 
   const r = s.radio;
-  const secretsTyped = [token, discord, secret, metricsTok, statsTok, haPw, pgDsn].some((v) => v !== null) || Object.keys(mqttPw).length > 0;
+  const secretsTyped = [token, discord, ntfyUrl, ntfyTok, secret, metricsTok, statsTok, haPw, pgDsn].some((v) => v !== null) || Object.keys(mqttPw).length > 0;
   const dirty = secretsTyped || JSON.stringify(s) !== base;
   const saved = base ? JSON.parse(base).integrations : {};
   return (
@@ -330,6 +333,12 @@ export default function Settings() {
             <Field label="Discord webhook">
               <Secret isSet={s.alerts.discord_webhook_set} value={discord} onChange={setDiscord} placeholder="https://discord.com/api/webhooks/…" />
             </Field>
+            <Field label="ntfy topic URL" hint="Phone notifications through the ntfy app. On ntfy.sh anyone who knows the topic can read it, so use a long, hard-to-guess name.">
+              <Secret isSet={s.alerts.ntfy_url_set} value={ntfyUrl} onChange={setNtfyUrl} placeholder="https://ntfy.sh/your-topic" />
+            </Field>
+            <Field label="ntfy access token" hint="Only for a protected topic or your own ntfy server.">
+              <Secret isSet={s.alerts.ntfy_token_set} value={ntfyTok} onChange={setNtfyTok} placeholder="tk_…" />
+            </Field>
             <Field label="Webhook URL" hint="Receives each alert as JSON.">
               <input value={s.alerts.webhook_url} placeholder="https://example.com/hook" onChange={(e) => set("alerts.webhook_url", e.target.value)} />
             </Field>
@@ -344,7 +353,7 @@ export default function Settings() {
                 type="button"
                 onClick={() =>
                   api("/api/alerts/test", { method: "POST" })
-                    .then((res) => setMsg(Object.entries(res).map(([k, v]) => `${k === "discord" ? "Discord" : "Webhook"}: ${v ? "sent" : "failed"}`).join(" · ")))
+                    .then((res) => setMsg(Object.entries(res).map(([k, v]) => `${CHANNEL_NAMES[k] ?? k}: ${v ? "sent" : "failed"}`).join(" · ")))
                     .catch((e) => setErr(e.message))
                 }
               >

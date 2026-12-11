@@ -68,8 +68,13 @@ clock_warn_minutes = 10
 expected_firmware = ""
 
 [alerts]
-# Discord webhook URL, generic webhook URL, or both. Empty = off.
+# Discord webhook URL, ntfy topic URL, generic webhook URL: any or all. Empty = off.
 discord_webhook = ""
+# Phone notifications through ntfy (ntfy.sh or your own server), e.g. https://ntfy.sh/your-topic.
+# On ntfy.sh anyone who knows the topic can read it, so pick a long, hard-to-guess name.
+ntfy_url = ""
+# Access token, for a protected topic or your own ntfy server. Empty = none.
+ntfy_token = ""
 webhook_url = ""
 # Shared secret to sign generic webhooks (HMAC-SHA256 in X-Notoryx-Signature).
 webhook_secret = ""
@@ -195,6 +200,8 @@ class Config:
     clock_warn_minutes: float = 10
     expected_firmware: str = ""
     discord_webhook: str = ""
+    ntfy_url: str = ""
+    ntfy_token: str = ""
     webhook_url: str = ""
     webhook_secret: str = ""
     radio_lost_minutes: float = 5
@@ -299,6 +306,8 @@ def load(path: Path | None = None) -> Config:
         clock_warn_minutes=float(fl.get("clock_warn_minutes", 10)),
         expected_firmware=str(fl.get("expected_firmware", "")),
         discord_webhook=al.get("discord_webhook", ""),
+        ntfy_url=al.get("ntfy_url", ""),
+        ntfy_token=al.get("ntfy_token", ""),
         webhook_url=al.get("webhook_url", ""),
         webhook_secret=al.get("webhook_secret", ""),
         radio_lost_minutes=float(al.get("radio_lost_minutes", 5)),
