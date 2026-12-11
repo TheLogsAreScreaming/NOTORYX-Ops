@@ -99,6 +99,7 @@ dashboard-windows:
   script:
     - cd web
     - npm.cmd ci
+    - npm.cmd test
     - npm.cmd run build
 
 # ── Release build (manual trigger only) ───────────────────────────────────────
