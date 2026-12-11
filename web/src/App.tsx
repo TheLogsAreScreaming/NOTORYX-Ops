@@ -1,31 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useApi, useConnected } from "./api";
 import { LookButton } from "./components/ThemePicker";
 import HealthBanner from "./components/HealthBanner";
 import NavIcon from "./components/NavIcon";
 import SetupWizard, { setupDone } from "./components/SetupWizard";
-import LiveMap from "./pages/LiveMap";
-import Packets from "./pages/Packets";
-import Nodes from "./pages/Nodes";
-import Channels from "./pages/Channels";
-import Fleet from "./pages/Fleet";
-import Linked from "./pages/Linked";
-import Observers from "./pages/Observers";
-import Coverage from "./pages/Coverage";
-import Analytics from "./pages/Analytics";
-import Alerts from "./pages/Alerts";
-import Station from "./pages/Station";
-import Settings from "./pages/Settings";
 import Login from "./pages/Login";
-import Field from "./pages/Field";
+// Survey mode must open with no signal, and the offline copy only keeps files already loaded,
+// so Survey stays in the main bundle. Every other page loads when it is first opened.
 import Survey from "./pages/Survey";
-import PublicMap from "./pages/PublicMap";
-import Reach from "./pages/Reach";
-import Doctor from "./pages/Doctor";
-import Links from "./pages/Links";
-import Kiosk, { batteryPercent } from "./pages/Kiosk";
+import { batteryPercent } from "./battery";
 import { signOut, useMe } from "./auth";
+import { lazyPage } from "./lazyPage";
+const LiveMap = lazyPage(() => import("./pages/LiveMap"));
+const Packets = lazyPage(() => import("./pages/Packets"));
+const Nodes = lazyPage(() => import("./pages/Nodes"));
+const Channels = lazyPage(() => import("./pages/Channels"));
+const Fleet = lazyPage(() => import("./pages/Fleet"));
+const Linked = lazyPage(() => import("./pages/Linked"));
+const Observers = lazyPage(() => import("./pages/Observers"));
+const Coverage = lazyPage(() => import("./pages/Coverage"));
+const Analytics = lazyPage(() => import("./pages/Analytics"));
+const Alerts = lazyPage(() => import("./pages/Alerts"));
+const Station = lazyPage(() => import("./pages/Station"));
+const Settings = lazyPage(() => import("./pages/Settings"));
+const Field = lazyPage(() => import("./pages/Field"));
+const PublicMap = lazyPage(() => import("./pages/PublicMap"));
+const Reach = lazyPage(() => import("./pages/Reach"));
+const Doctor = lazyPage(() => import("./pages/Doctor"));
+const Links = lazyPage(() => import("./pages/Links"));
+const Kiosk = lazyPage(() => import("./pages/Kiosk"));
 
 const NAV: [string, [string, string][]][] = [
   ["Live", [["/", "Live map"], ["/packets", "Packets"], ["/nodes", "Nodes"], ["/channels", "Channels"]]],
@@ -37,12 +41,12 @@ const NAV: [string, [string, string][]][] = [
 export default function App() {
   const loc = useLocation();
   const me = useMe();
-  if (loc.pathname === "/public") return <PublicMap />;
+  if (loc.pathname === "/public") return <Suspense fallback={<PageLoading />}><PublicMap /></Suspense>;
   // Survey mode must open with no signal, when the station can't say who is signed in.
   if (loc.pathname === "/survey") return me?.accounts_on && !me.user ? <Login publicMap={false} /> : <Survey />;
   if (!me) return <div className="empty" style={{ padding: 24 }}>Loading…</div>;
   if (me.accounts_on && !me.user) return <Login publicMap={me.public_map} />;
-  if (loc.pathname === "/kiosk") return <Kiosk />;
+  if (loc.pathname === "/kiosk") return <Suspense fallback={<PageLoading />}><Kiosk /></Suspense>;
   return <Dashboard />;
 }
 
@@ -142,6 +146,7 @@ function Dashboard() {
       </nav>
       <main className={full ? "main full" : "main"}>
         <HealthBanner />
+        <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/" element={<LiveMap />} />
           <Route path="/packets" element={<Packets />} />
@@ -161,8 +166,14 @@ function Dashboard() {
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<div className="empty">That page doesn't exist.</div>} />
         </Routes>
+        </Suspense>
       </main>
       {wizard && <SetupWizard onClose={() => setWizard(false)} />}
     </div>
   );
+}
+
+/** Shown for the moment a page's code is loading. Kept quiet so fast loads don't flash. */
+function PageLoading() {
+  return <div className="empty page-loading" role="status" aria-live="polite">Loading…</div>;
 }
