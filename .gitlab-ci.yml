@@ -65,7 +65,7 @@ dashboard:
     key: npm-$CI_COMMIT_REF_SLUG
     paths: [web/node_modules/]
   script:
-    - cd web && npm ci && npm run build
+    - cd web && npm ci && npm test && npm run build
   rules:
     - if: $RUNNER_MODE == "docker" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event")
 
@@ -108,6 +108,7 @@ dashboard-windows:
   script:
     - cd web
     - npm.cmd ci
+    - npm.cmd test
     - npm.cmd run build
 
 # ── Release build (manual trigger only) ───────────────────────────────────────
