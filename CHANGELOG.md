@@ -1,0 +1,110 @@
+# Changelog
+
+What changed in each NOTORYX Ops build. Test builds are published as `v<version>-test.<n>`.
+Written from the git history; versions with no notes were version bumps that shipped the changes above them.
+
+## 0.1.33 (4 December 2026)
+
+- Sidebar: an **Update available** notice above the look button.
+- Mac app: its Python checks run in isolated mode, so starting it no longer asks for access to the Desktop folder.
+
+## 0.1.32 (4 December 2026)
+
+- Quieter alerts, steadier fleet checks, and planning a repeater.
+
+## 0.1.31 (4 December 2026)
+
+- **Battery forecasts** and **clock checks** for repeaters.
+- **Linked stations** page, with a shared repeater health module.
+- Demo mode: seeded battery history per repeater, invented linked stations, and answers to clock sync.
+
+## 0.1.30 (3 December 2026)
+
+- **Mesh Doctor**: grades the mesh and finds single points of failure, with a link map.
+- First-run setup guide.
+- Self-healing station and faster, tidier storage; Storage and Self-healing cards on the Station page.
+- Mac app watchdog and a health banner.
+- Polish pass, a **time machine** for the map, and a smarter relay planner.
+- The release build makes the Windows app.
+
+## 0.1.29 (3 December 2026)
+
+- **Windows app** (PyInstaller).
+- Release files are built on GitHub and published to the GitLab releases project; the station checks GitLab for updates.
+
+## 0.1.28 (28 November 2026)
+
+- One "Share with meshmayhem.org" card in Settings for both sharing switches.
+
+## 0.1.27 (28 November 2026)
+
+- Opt-in network activity summary for the live numbers on meshmayhem.org (off by default).
+- The version is set in all four places, so the build reports the right number.
+
+## 0.1.26 (28 November 2026)
+
+- Sensor telemetry: subscribe to it and keep the latest reading per node.
+- **Who Relays Me** panel from stored relay paths.
+- Relay attribution on channel messages.
+- Reachability label on each node (two-way, heard me, no answer).
+- Battery percentage in the fleet view.
+- RSSI and SNR stats per node since boot.
+- Passive path trace for fleet repeaters.
+- Sender region on channel messages.
+- Contact-list capacity warning.
+- Node clustering on the map, done on the station.
+
+## 0.1.19 to 0.1.24 (25 to 27 November 2026)
+
+- Meshtastic nodes on the Live map.
+- Update checks no longer use the rate-limited GitHub API.
+- **Reach** page: trace a route, find a route (from the radio's contacts), and who can hear me.
+- **Offline maps**: the base map kept on the station, downloadable map packs, MBTiles import and export.
+- Privacy check in CI: every network path is declared and radio data stays home by default.
+- **Kiosk screen** for a desk or wall touchscreen.
+- Help > User Guide points to the public copy.
+
+## 0.1.12 to 0.1.18 (24 to 25 November 2026)
+
+- Find and connect radios from Settings and the Meshtastic page.
+- Never show an old dashboard after an update; update progress shows and never hangs on the way out.
+- Update the app and manage add-ons from Settings; add-ons survive a Mac app update.
+- Send channel messages from the Channels page.
+- Station radio health and a radio-lost alert.
+- Watch repeaters you don't own.
+- Share the station radio with one app over Wi-Fi (port 5050 by default).
+- Kilometres or miles setting.
+- Meshtastic tabs on the Nodes and Channels pages.
+- Missed repeater status replies are retried once.
+
+## 0.1.10 and 0.1.11 (22 November 2026)
+
+- Share live network stats with a stats relay (opt-in).
+- Meshtastic add-on page follows the dashboard look.
+
+## 0.1.8 and 0.1.9 (21 November 2026)
+
+- **SARNEG** decoding on the Channels page, same format as the NOTORYX phone apps.
+- **BLACKOUT** look, now the default, with its icon set.
+
+## 0.1.5 to 0.1.7 (19 November 2026)
+
+- Terrain coverage, link profiles and relay planning.
+- Accounts and roles, exports, Prometheus metrics, the public map, Home Assistant and PostgreSQL.
+- Field work: mesh reports, teams, position tracks and offline surveys.
+- Add-on loader, and the Meshtastic add-on (GPL-3.0) as its own package.
+- The station radio's channel slots are left alone unless asked.
+- Advert positions off the globe are ignored.
+
+## 0.1.1 to 0.1.4 (18 to 19 November 2026)
+
+- Native Mac app window.
+- Looks with a picker.
+- Settings page.
+- Stale nodes, ignore list and range rings.
+- Packet times show AM/PM and the day.
+
+## 0.1.0 (18 November 2026)
+
+- Station core: packet decoder, channels, SQLite store, radio link, MQTT observers, fleet, alerts, analytics and the web API.
+- Dashboard, Pi and Docker packaging, CI and the user guide.
