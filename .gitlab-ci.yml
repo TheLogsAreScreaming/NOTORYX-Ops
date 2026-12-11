@@ -62,6 +62,8 @@ dashboard:
 
 # ── Lint + tests on the self-hosted Windows runner ────────────────────────────
 
+# The Python environments live next to the runner's builds folder and are
+# reused between runs; pip only installs what changed.
 .windows-test:
   stage: test
   rules:
@@ -73,20 +75,24 @@ station-windows:
     matrix:
       - PYTHON_VER: ["3.10", "3.13"]
   script:
-    - py -$env:PYTHON_VER -m venv .venv
-    - .venv\Scripts\python.exe -m pip install -e ".[dev]" -q
-    - .venv\Scripts\python.exe -m ruff check src tests tools
-    - .venv\Scripts\python.exe tools/privacy_check.py
-    - .venv\Scripts\python.exe -m pytest -q
+    - $venv = "$env:CI_BUILDS_DIR\..\venvs\station-$env:PYTHON_VER"
+    - if (-not (Test-Path "$venv\Scripts\python.exe")) { py -$env:PYTHON_VER -m venv $venv }
+    - $py = "$venv\Scripts\python.exe"
+    - '& $py -m pip install -e ".[dev]" -q'
+    - '& $py -m ruff check src tests tools'
+    - '& $py tools/privacy_check.py'
+    - '& $py -m pytest -q'
 
 meshtastic-addon-windows:
   extends: .windows-test
   script:
-    - py -3.12 -m venv .venv
-    - .venv\Scripts\python.exe -m pip install -e ".[dev]" -e "addons/meshtastic[dev]" -q
-    - .venv\Scripts\python.exe -m ruff check addons/meshtastic
+    - $venv = "$env:CI_BUILDS_DIR\..\venvs\meshtastic-addon"
+    - if (-not (Test-Path "$venv\Scripts\python.exe")) { py -3.12 -m venv $venv }
+    - $py = "$venv\Scripts\python.exe"
+    - '& $py -m pip install -e ".[dev]" -e "addons/meshtastic[dev]" -q'
+    - '& $py -m ruff check addons/meshtastic'
     - cd addons/meshtastic
-    - ..\..\.venv\Scripts\python.exe -m pytest -q
+    - '& $py -m pytest -q'
 
 dashboard-windows:
   extends: .windows-test
