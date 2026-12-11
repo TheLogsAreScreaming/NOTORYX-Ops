@@ -2,11 +2,20 @@
 # Mirrors the GitHub Actions workflow with an added Windows build.
 #
 # Release builds: run manually from GitLab CI → Pipelines → Run pipeline.
-# CI (lint + tests): runs on every push to main and on merge requests.
+# CI (lint + tests): runs on every push and on merge requests (see RUNNER_MODE).
+# A manual release run needs RUNNER_MODE=docker: its build job is written for Linux.
 #
 # No CI/CD variables required.
 # Release builds use CI_JOB_TOKEN (automatic) to publish to
 # notoryx1/notoryx-ops-releases in the same group.
+
+# Where the lint + test jobs run:
+#   windows - the self-hosted runner on the project PC (shell executor, PowerShell).
+#             Needs Git, Python 3.10, 3.12 and 3.13 (py launcher) and Node on that PC.
+#   docker  - GitLab's hosted Linux runners (uses CI minutes).
+# Change the default here, or set RUNNER_MODE when running a pipeline by hand.
+variables:
+  RUNNER_MODE: "windows"
 
 stages:
   - test
@@ -28,8 +37,7 @@ station:
     - python tools/privacy_check.py
     - pytest -q
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $RUNNER_MODE == "docker" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event")
 
 meshtastic-addon:
   stage: test
@@ -39,8 +47,7 @@ meshtastic-addon:
     - ruff check addons/meshtastic
     - cd addons/meshtastic && pytest -q
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $RUNNER_MODE == "docker" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event")
 
 dashboard:
   stage: test
@@ -51,8 +58,42 @@ dashboard:
   script:
     - cd web && npm ci && npm run build
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $RUNNER_MODE == "docker" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event")
+
+# ── Lint + tests on the self-hosted Windows runner ────────────────────────────
+
+.windows-test:
+  stage: test
+  rules:
+    - if: $RUNNER_MODE == "windows" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event")
+
+station-windows:
+  extends: .windows-test
+  parallel:
+    matrix:
+      - PYTHON_VER: ["3.10", "3.13"]
+  script:
+    - py -$env:PYTHON_VER -m venv .venv
+    - .venv\Scripts\python.exe -m pip install -e ".[dev]" -q
+    - .venv\Scripts\python.exe -m ruff check src tests tools
+    - .venv\Scripts\python.exe tools/privacy_check.py
+    - .venv\Scripts\python.exe -m pytest -q
+
+meshtastic-addon-windows:
+  extends: .windows-test
+  script:
+    - py -3.12 -m venv .venv
+    - .venv\Scripts\python.exe -m pip install -e ".[dev]" -e "addons/meshtastic[dev]" -q
+    - .venv\Scripts\python.exe -m ruff check addons/meshtastic
+    - cd addons/meshtastic
+    - ..\..\.venv\Scripts\python.exe -m pytest -q
+
+dashboard-windows:
+  extends: .windows-test
+  script:
+    - cd web
+    - npm.cmd ci
+    - npm.cmd run build
 
 # ── Release build (manual trigger only) ───────────────────────────────────────
 
