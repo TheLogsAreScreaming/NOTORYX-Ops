@@ -9,6 +9,7 @@ import os
 import re
 import signal
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -1226,7 +1227,8 @@ def create_app(cfg: Config, station: Station | None = None) -> FastAPI:
     @app.post("/api/maps/import", dependencies=[Depends(admin)])
     async def map_pack_import(request: Request, name: str | None = None):
         """Add a map pack from an MBTiles file (sent as the request body)."""
-        dest = cfg.data_dir / "exports" / f"import-{int(time.time())}.mbtiles"
+        # A unique name: two uploads in the same second must not share a file.
+        dest = cfg.data_dir / "exports" / f"import-{uuid.uuid4().hex}.mbtiles"
         dest.parent.mkdir(parents=True, exist_ok=True)
         size = 0
         with dest.open("wb") as f:
