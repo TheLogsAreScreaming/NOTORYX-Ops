@@ -15,7 +15,7 @@ TRANSPORTS = ("none", "serial", "ble", "tcp")
 RESTART_FIELDS = ("host", "port")
 
 # Secret fields: never sent to the browser. On save, None keeps the value, "" clears it.
-SECRETS = ("admin_token", "discord_webhook", "webhook_secret", "metrics_token", "ha_password", "pg_dsn", "stats_push_token", "linked_code")
+SECRETS = ("admin_token", "discord_webhook", "ntfy_url", "ntfy_token", "webhook_secret", "metrics_token", "ha_password", "pg_dsn", "stats_push_token", "linked_code")
 
 
 # Settings page key -> Config attribute for the [terrain] block.
@@ -49,6 +49,7 @@ def public_view(cfg: Config) -> dict[str, Any]:
         },
         "alerts": {
             "discord_webhook_set": bool(cfg.discord_webhook), "webhook_url": cfg.webhook_url,
+            "ntfy_url_set": bool(cfg.ntfy_url), "ntfy_token_set": bool(cfg.ntfy_token),
             "webhook_secret_set": bool(cfg.webhook_secret), "radio_lost_minutes": cfg.radio_lost_minutes,
         },
         "mqtt": [
@@ -111,6 +112,18 @@ def _url(v: Any, name: str) -> str:
     return s
 
 
+def _ntfy_url(v: Any) -> str:
+    from .alerts import ntfy_parts
+
+    s = _url(v, "ntfy topic URL")
+    if s:
+        try:
+            ntfy_parts(s)
+        except ValueError as exc:
+            raise ValueError("The ntfy topic URL needs the topic at the end, like https://ntfy.sh/your-topic.") from exc
+    return s
+
+
 def apply_changes(cfg: Config, data: dict[str, Any]) -> list[str]:
     """Validate everything first, then change cfg in place. Returns fields that need a restart."""
     st, rd, fl, al = (data.get(k) or {} for k in ("station", "radio", "fleet", "alerts"))
@@ -166,6 +179,10 @@ def apply_changes(cfg: Config, data: dict[str, Any]) -> list[str]:
     if al:
         if al.get("discord_webhook") is not None:
             new["discord_webhook"] = _url(al["discord_webhook"], "Discord webhook")
+        if al.get("ntfy_url") is not None:
+            new["ntfy_url"] = _ntfy_url(al["ntfy_url"])
+        if al.get("ntfy_token") is not None:
+            new["ntfy_token"] = _text(al["ntfy_token"], "ntfy access token", 200)
         new["webhook_url"] = _url(al.get("webhook_url", cfg.webhook_url), "Webhook URL")
         if al.get("webhook_secret") is not None:
             new["webhook_secret"] = _text(al["webhook_secret"], "Webhook secret", 200)
@@ -331,6 +348,8 @@ def to_toml(cfg: Config) -> str:
         "",
         "[alerts]",
         f"discord_webhook = {_q(cfg.discord_webhook)}",
+        f"ntfy_url = {_q(cfg.ntfy_url)}",
+        f"ntfy_token = {_q(cfg.ntfy_token)}",
         f"webhook_url = {_q(cfg.webhook_url)}",
         f"webhook_secret = {_q(cfg.webhook_secret)}",
         f"radio_lost_minutes = {float(cfg.radio_lost_minutes)}",

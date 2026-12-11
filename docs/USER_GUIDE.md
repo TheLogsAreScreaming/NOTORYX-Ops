@@ -50,7 +50,7 @@ Everything is stored in a settings file you can also edit by hand. The main part
 | `[radio]` | `transport` = `serial`, `ble`, `tcp` or `none`, plus the port, Bluetooth address or TCP host |
 | `[channels]` | Channel keys to decrypt: `"public"`, `"#hashtag"` or `"Name=32 hex digits"` |
 | `[fleet]` | Poll interval (minimum 5 minutes), spacing between repeaters, quiet hours, low battery volts, expected firmware |
-| `[alerts]` | Discord webhook URL, generic webhook URL and its signing secret |
+| `[alerts]` | Discord webhook URL, ntfy topic URL (phone notifications) and access token, generic webhook URL and its signing secret |
 | `[[mqtt]]` | One block per broker that carries observer packets |
 | `[integrations]` | Public map, metrics token, and the two sharing switches `stats_push` and `network_share` (both `false` until you turn them on) |
 

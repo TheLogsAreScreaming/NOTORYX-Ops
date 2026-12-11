@@ -1081,19 +1081,13 @@ def create_app(cfg: Config, station: Station | None = None) -> FastAPI:
     # ---- alerts ---------------------------------------------------------------
     @app.post("/api/alerts/test", dependencies=[Depends(operator)])
     async def alert_test():
-        if not (cfg.discord_webhook or cfg.webhook_url):
-            raise HTTPException(400, "Add a Discord webhook or a webhook URL first.")
-        from .alerts import post_json
+        from .alerts import channels, send
 
-        out = {}
-        if cfg.discord_webhook:
-            out["discord"] = await asyncio.to_thread(
-                post_json, cfg.discord_webhook, {"content": f"✅ {cfg.name}: test alert from NOTORYX Ops"}, None)
-        if cfg.webhook_url:
-            out["webhook"] = await asyncio.to_thread(
-                post_json, cfg.webhook_url, {"event": "test", "station": cfg.name, "message": "Test alert from NOTORYX Ops"},
-                cfg.webhook_secret or None)
-        return out
+        if not channels(cfg):
+            raise HTTPException(400, "Add a Discord webhook, an ntfy topic or a webhook URL first.")
+        message = "Test alert from NOTORYX Ops"
+        return await asyncio.to_thread(
+            send, cfg, message, "test", {"event": "test", "station": cfg.name, "message": message})
 
     @app.get("/api/alerts")
     def alerts(open: bool = False, limit: int = 200):
