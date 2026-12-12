@@ -3,6 +3,12 @@
 What changed in each NOTORYX Ops build. Test builds are published as `v<version>-test.<n>`.
 Written from the git history; versions with no notes were version bumps that shipped the changes above them.
 
+## 0.1.34 (12 December 2026)
+
+- Alerts can go to phones through **ntfy**.
+- Dashboard: each page loads its code when first opened, and polling stops while the tab is hidden.
+- Map packs: the file is always closed on import and export (Windows fix).
+
 ## 0.1.33 (4 December 2026)
 
 - Sidebar: an **Update available** notice above the look button.
