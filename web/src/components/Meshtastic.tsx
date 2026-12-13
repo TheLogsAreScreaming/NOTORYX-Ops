@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, clock, useApi, useLive } from "../api";
 import { useMe } from "../auth";
+import { useStickToEnd } from "../chatScroll";
 
 export type Mesh = "meshcore" | "meshtastic";
 const BASE = "/api/addons/meshtastic";
@@ -108,17 +109,19 @@ export function MeshtasticChannels() {
   const [sel, setSel] = useState<number | null>(null);
   const channel = sel ?? chans?.[0]?.index ?? null;
   const [msgs, setMsgs] = useState<MtMsg[]>([]);
-  const end = useRef<HTMLDivElement>(null);
 
   const load = () => {
     if (channel == null) return;
     api<MtMsg[]>(`${BASE}/messages?channel=${channel}&limit=300`).then((m) => setMsgs(m.reverse())).catch(() => {});
   };
-  useEffect(load, [channel]);
+  useEffect(() => {
+    setMsgs([]);
+    load();
+  }, [channel]);
   useLive((ev) => {
     if (ev.type === "mt_message" && (ev as any).channel === channel) load();
   });
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [msgs.length]);
+  const chat = useStickToEnd<HTMLDivElement>(channel, msgs);
 
   const name = chans?.find((c) => c.index === channel)?.name;
   return (
@@ -142,7 +145,7 @@ export function MeshtasticChannels() {
         </div>
         <div className="card">
           <h2>{name || "No channel"} <span className="small faint">Meshtastic</span></h2>
-          <div className="chat" aria-live="polite">
+          <div className="chat" aria-live="polite" ref={chat} tabIndex={0} aria-label={`Messages on ${name || "this channel"}`}>
             {msgs.length === 0 && <div className="empty">No messages on this channel yet. Messages show up here from the moment the station hears them.</div>}
             {msgs.map((m) => (
               <div className="msg" key={m.id}>
@@ -153,7 +156,6 @@ export function MeshtasticChannels() {
                 <div>{m.text}</div>
               </div>
             ))}
-            <div ref={end} />
           </div>
           {channel != null && <MtCompose channel={channel} name={name} onSent={load} />}
         </div>
