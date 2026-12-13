@@ -3,6 +3,10 @@
 What changed in each NOTORYX Ops build. Test builds are published as `v<version>-test.<n>`.
 Written from the git history; versions with no notes were version bumps that shipped the changes above them.
 
+## 0.1.35 (12 December 2026)
+
+- Channels: the message list scrolls inside its own box and opens on the newest message, so the **send box is always in view** (MeshCore and Meshtastic tabs). It follows new messages unless you have scrolled back to read.
+
 ## 0.1.34 (12 December 2026)
 
 - Alerts can go to phones through **ntfy**.

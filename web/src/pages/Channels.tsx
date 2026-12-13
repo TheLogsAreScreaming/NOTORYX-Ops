@@ -3,6 +3,7 @@ import { ago, api, clock, useApi, useLive } from "../api";
 import { decodeMessage, encode, isSarneg, loadKeys, parseKeys, SARNEG_MARKER, saveKeys, wordFor, type SarnegKeys } from "../sarneg";
 import { useMe } from "../auth";
 import { MeshTabs, MeshtasticChannels, useMeshTab } from "../components/Meshtastic";
+import { useStickToEnd } from "../chatScroll";
 
 type Msg = { id?: number; channel: string; sender: string | null; text: string; received_at: number; hops: number };
 
@@ -13,9 +14,11 @@ export default function Channels() {
   const channel = sel ?? data?.channels?.[0]?.name ?? null;
   const [keys, setKeys] = useState<SarnegKeys | null>(() => loadKeys());
   const [mesh, setMesh, hasMt] = useMeshTab();
+  const chat = useStickToEnd<HTMLDivElement>(`${mesh}:${channel}`, msgs);
 
   useEffect(() => {
     if (!channel) return;
+    setMsgs([]);
     api<Msg[]>(`/api/messages?channel=${encodeURIComponent(channel)}&limit=300`).then((m) => setMsgs(m.reverse()));
   }, [channel]);
 
@@ -72,7 +75,7 @@ export default function Channels() {
         </div>
         <div className="card">
           <h2>{channel || "No channels"}</h2>
-          <div className="chat" aria-live="polite">
+          <div className="chat" aria-live="polite" ref={chat} tabIndex={0} aria-label={`Messages on ${channel || "this channel"}`}>
             {msgs.length === 0 && <div className="empty">No messages on this channel yet.</div>}
             {msgs.map((m, i) => (
               <div className="msg" key={m.id ?? `${m.received_at}-${i}`}>
