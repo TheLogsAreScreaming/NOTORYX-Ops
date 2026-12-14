@@ -136,6 +136,39 @@ def test_own_channel_messages_show_at_once_and_when_heard_back(tmp_path):
         assert not st.store.q("SELECT 1 FROM sent_messages WHERE text = 'lost'")
 
 
+def test_add_channel_to_station_radio(tmp_path):
+    from notoryx_ops.channels import hashtag_key
+
+    with make(tmp_path, channel_keys=["public", "#testing", "#field"]) as c:
+        st = c.app.state.station
+        # The demo radio holds Public and #testing. #field is known to the station only.
+        state = c.get("/api/channels/radio").json()
+        assert state["connected"] is True and state["free_slots"] == 6
+        assert state["channels"] == {"Public": 0, "#testing": 1, "#field": None}
+        r = c.post("/api/channels/send", json={"channel": "#field", "text": "hello"})
+        assert r.status_code == 503 and "Add to radio" in r.json()["detail"]
+        assert not st.store.q("SELECT 1 FROM sent_messages")
+
+        r = c.post("/api/channels/radio", json={"channel": "#field"})
+        assert r.status_code == 200 and r.json() == {"channel": "#field", "radio_slot": 2}
+        # Asking again changes nothing.
+        assert c.post("/api/channels/radio", json={"channel": "#field"}).json()["radio_slot"] == 2
+        state = c.get("/api/channels/radio").json()
+        assert state["channels"]["#field"] == 2 and state["free_slots"] == 5
+        assert c.post("/api/channels/send", json={"channel": "#field", "text": "hello"}).status_code == 200
+        assert c.post("/api/channels/radio", json={"channel": "#nope"}).status_code == 404
+
+        # A full radio says so.
+        import asyncio
+        for s in asyncio.run(st.radio.channel_slots()):
+            if not s["name"]:
+                s.update(name="x", key=hashtag_key(f"#x{s['idx']}").hex())
+        st.channels.append(type(st.channels[0])(name="#more", key=hashtag_key("#more")))
+        r = c.post("/api/channels/radio", json={"channel": "#more"})
+        assert r.status_code == 503 and "in use" in r.json()["detail"]
+        assert c.get("/api/channels/radio").json()["free_slots"] == 0
+
+
 def test_sent_message_matching(tmp_path):
     from notoryx_ops.store import Store
 
