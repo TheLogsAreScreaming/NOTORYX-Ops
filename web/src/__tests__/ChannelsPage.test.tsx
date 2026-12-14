@@ -9,6 +9,8 @@ let calls: Call[] = [];
 let sockets: FakeSocket[] = [];
 let channelMsgs: Record<string, any[]> = {};
 let mtMsgs: any[] = [];
+let radioChannels: Record<string, number | null> = {};
+let freeSlots = 6;
 
 class FakeSocket {
   onopen: (() => void) | null = null;
@@ -31,6 +33,11 @@ function answer(path: string, method: string): unknown {
   if (p === "/api/addons") return [{ id: "meshtastic", name: "Meshtastic" }];
   if (p === "/api/channels")
     return { channels: [{ name: "Public", hash: "11", messages: 2, last: 1000 }, { name: "#testing", hash: "22", messages: 1, last: 900 }], unknown: [] };
+  if (p === "/api/channels/radio" && method === "POST") {
+    radioChannels = { ...radioChannels, "#testing": 2 };
+    return { channel: "#testing", radio_slot: 2 };
+  }
+  if (p === "/api/channels/radio") return { connected: true, free_slots: freeSlots, channels: radioChannels };
   if (p === "/api/messages") return channelMsgs[url.searchParams.get("channel") || ""] || [];
   if (p === "/api/channels/send" && method === "POST") return { sent: true, channel: "Public", at: 2000, sent_id: 5 };
   if (p === "/api/addons/meshtastic/status") return { radio: { state: "connected" } };
@@ -52,6 +59,8 @@ beforeEach(() => {
     "#testing": [{ id: 9, channel: "#testing", sender: "Node B", text: "test one", received_at: 900, hops: 0, own: false }],
   };
   mtMsgs = [{ id: 1, received_at: 950, channel: 0, from_name: "Node C", from_id: "!00000003", text: "mt hello", hops: 1, snr: 4, sent: 0 }];
+  radioChannels = { Public: 0, "#testing": null };
+  freeSlots = 6;
   localStorage.clear();
   vi.stubGlobal("WebSocket", FakeSocket as unknown as typeof WebSocket);
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
@@ -77,6 +86,34 @@ async function open(at = "/channels") {
 }
 
 describe("Channels page, MeshCore", () => {
+  it("offers Add to radio for a channel the radio does not hold, then lets you send", async () => {
+    await open();
+    await screen.findByText("good morning");
+    // Public is on the radio: no notice, Send works once there is text.
+    expect(screen.queryByRole("button", { name: "Add to radio" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /#testing/ }));
+    await screen.findByText("test one");
+    const add = await screen.findByRole("button", { name: "Add to radio" });
+    fireEvent.change(screen.getByPlaceholderText("Message"), { target: { value: "hello" } });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(add);
+    expect(await screen.findByText(/#testing is on the station radio now, in slot 3/)).toBeTruthy();
+    expect(calls.find((c) => c.path === "/api/channels/radio" && c.method === "POST")).toMatchObject({ body: { channel: "#testing" } });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add to radio" })).toBeNull());
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says so when the radio has no free slot", async () => {
+    freeSlots = 0;
+    await open();
+    await screen.findByText("good morning");
+    fireEvent.click(screen.getByRole("button", { name: /#testing/ }));
+    expect(await screen.findByText(/Every channel slot on the radio is in use/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add to radio" })).toBeNull();
+  });
+
   it("shows the send box and labels the station's own messages", async () => {
     await open();
     expect(await screen.findByText("good morning")).toBeTruthy();

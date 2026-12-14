@@ -430,7 +430,7 @@ class RadioLink:
 
         idx = await self.find_slot(key)
         if idx is None:
-            raise RadioError("That channel isn't set up on the station radio. Add it there (or with Add to radio) first.")
+            raise RadioError("That channel isn't on the station radio yet. Use Add to radio on the Channels page first.")
         ev = await self._require().commands.send_chan_msg(idx, text)
         if ev is None or ev.type == EventType.ERROR:
             raise RadioError("The radio didn't send the message.")

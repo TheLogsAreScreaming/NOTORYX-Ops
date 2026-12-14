@@ -61,6 +61,10 @@ class SendIn(BaseModel):
     text: str = Field(min_length=1, max_length=300)
 
 
+class ChannelIn(BaseModel):
+    channel: str = Field(min_length=1, max_length=40)
+
+
 def web_dir() -> Path | None:
     here = Path(__file__).parent
     for cand in (here / "web", here.parent.parent / "web" / "dist"):
@@ -738,6 +742,38 @@ def create_app(cfg: Config, station: Station | None = None) -> FastAPI:
                           "last": (counts.get(c.name) or {}).get("last")} for c in st.channels],
             "unknown": [{"hash": h, "packets_24h": n} for h, n in sorted(heard.items()) if h not in known],
         }
+
+    @app.get("/api/channels/radio")
+    async def channels_radio():
+        """Which of the station's channels the station radio can send on. Reads the radio's slots; nothing on air."""
+        if not st.radio.connected:
+            return {"connected": False, "channels": {}, "free_slots": 0}
+        try:
+            slots = await st.radio.channel_slots()
+        except Exception:  # noqa: BLE001
+            return {"connected": False, "channels": {}, "free_slots": 0}
+        by_key = {s["key"]: s["idx"] for s in slots if s["key"].strip("0")}
+        free = sum(1 for s in slots if not s["name"] and not s["key"].strip("0"))
+        return {"connected": True, "free_slots": free,
+                "channels": {c.name: by_key.get(c.key.hex()) for c in st.channels}}
+
+    @app.post("/api/channels/radio", dependencies=[Depends(operator)])
+    async def channel_to_radio(body: ChannelIn, request: Request):
+        """Put one of the station's channels in a free slot on the station radio, so it can send there."""
+        try:
+            ch = st.channel(body.channel)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        if not st.radio.connected:
+            raise HTTPException(503, "The station radio isn't connected.")
+        try:
+            slot = await st.radio.add_channel(ch.name, ch.key)
+        except RadioError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(503, f"The radio didn't take the channel: {exc}") from exc
+        st.store.audit("channel_to_radio", {"channel": ch.name, "radio_slot": slot, "by": who(request)})
+        return {"channel": ch.name, "radio_slot": slot}
 
     @app.get("/api/observers")
     def observers():

@@ -3,6 +3,10 @@
 What changed in each NOTORYX Ops build. Test builds are published as `v<version>-test.<n>`.
 Written from the git history; versions with no notes were version bumps that shipped the changes above them.
 
+## 0.1.37 (14 December 2026)
+
+- Channels: when the station can read a channel but the station radio does not have it, the page now says so and shows an **Add to radio** button. One click puts the channel in a free slot on the radio so you can send. Nothing goes on air. Before, sending just failed with a message that pointed to a button the page did not have.
+
 ## 0.1.36 (13 December 2026)
 
 - Channels: a MeshCore message you send **shows straight away** as "This station". It says "sent, not heard back yet" until a repeater passes it on, then "heard back" with the hop count and how many copies the station heard.

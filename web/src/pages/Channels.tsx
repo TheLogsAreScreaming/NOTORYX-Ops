@@ -15,6 +15,13 @@ export default function Channels() {
   const [keys, setKeys] = useState<SarnegKeys | null>(() => loadKeys());
   const [mesh, setMesh, hasMt] = useMeshTab();
   const chat = useStickToEnd<HTMLDivElement>(`${mesh}:${channel}`, msgs);
+  // Which channels the station radio itself holds. Ops can read a channel from its key alone, but the radio
+  // can only send on one it has in a slot.
+  const [radio, setRadio] = useState<RadioChannels | null>(null);
+  const loadRadio = () => api<RadioChannels>("/api/channels/radio").then(setRadio).catch(() => setRadio(null));
+  useEffect(() => {
+    loadRadio();
+  }, []);
 
   useEffect(() => {
     if (!channel) return;
@@ -99,7 +106,7 @@ export default function Channels() {
               </div>
             ))}
           </div>
-          {channel && <Compose channel={channel} keys={keys} />}
+          {channel && <Compose channel={channel} keys={keys} missing={missingOnRadio(radio, channel)} freeSlots={radio?.free_slots ?? 0} onAdded={loadRadio} />}
         </div>
       </div>
       )}
@@ -109,14 +116,37 @@ export default function Channels() {
 
 const MAX_BYTES = 140;
 
+type RadioChannels = { connected: boolean; free_slots: number; channels: Record<string, number | null> };
+
+/** True only when the radio answered and does not hold this channel. An older station or no radio gives false. */
+export function missingOnRadio(radio: RadioChannels | null, channel: string): boolean {
+  return !!radio?.connected && channel in radio.channels && radio.channels[channel] == null;
+}
+
 /** Send a message on the selected channel through the station radio, optionally as SARNEG numbers. */
-function Compose({ channel, keys }: { channel: string; keys: SarnegKeys | null }) {
+function Compose({ channel, keys, missing, freeSlots, onAdded }: {
+  channel: string; keys: SarnegKeys | null; missing: boolean; freeSlots: number; onAdded: () => void;
+}) {
   const me = useMe();
   const [text, setText] = useState("");
   const [asSarneg, setAsSarneg] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  useEffect(() => setNote(null), [channel]);
   if (!me?.can_change) return null;
+
+  function addToRadio() {
+    setAdding(true);
+    setNote(null);
+    api<{ radio_slot: number }>("/api/channels/radio", { method: "POST", body: { channel } })
+      .then((r) => {
+        setNote({ ok: true, text: `${channel} is on the station radio now, in slot ${r.radio_slot + 1}. You can send.` });
+        onAdded();
+      })
+      .catch((err) => setNote({ ok: false, text: err.message }))
+      .finally(() => setAdding(false));
+  }
 
   const word = keys ? wordFor(keys, Date.now()) : null;
   const out = asSarneg && word ? `${SARNEG_MARKER} ${encode(text.trim(), word)}` : text.trim();
@@ -139,12 +169,23 @@ function Compose({ channel, keys }: { channel: string; keys: SarnegKeys | null }
 
   return (
     <form className="compose" onSubmit={send}>
+      {missing && (
+        <div className="row small" role="status" style={{ marginBottom: 8, alignItems: "center" }}>
+          <span style={{ flex: 1, minWidth: 200 }}>
+            The station can read {channel}, but the station radio does not have it yet, so it cannot send here.{" "}
+            {freeSlots > 0
+              ? "Add it to the radio to send. Nothing goes on air."
+              : "Every channel slot on the radio is in use. Free one in your MeshCore app first."}
+          </span>
+          {freeSlots > 0 && <button type="button" onClick={addToRadio} disabled={adding}>{adding ? "Adding…" : "Add to radio"}</button>}
+        </div>
+      )}
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label className="field" style={{ flex: 1, minWidth: 200 }}>
           <span className="flabel">Send on {channel}</span>
           <input value={text} maxLength={300} placeholder={asSarneg ? "Numbers to code, e.g. 17S 4823" : "Message"} onChange={(e) => setText(e.target.value)} />
         </label>
-        <button type="submit" className="primary" disabled={busy || !out || tooLong}>{busy ? "Sending…" : "Send"}</button>
+        <button type="submit" className="primary" disabled={busy || !out || tooLong || missing}>{busy ? "Sending…" : "Send"}</button>
       </div>
       <div className="row small" style={{ marginTop: 6 }}>
         <label className="row" style={{ gap: 6 }}>
