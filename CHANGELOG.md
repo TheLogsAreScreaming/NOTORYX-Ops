@@ -3,6 +3,11 @@
 What changed in each NOTORYX Ops build. Test builds are published as `v<version>-test.<n>`.
 Written from the git history; versions with no notes were version bumps that shipped the changes above them.
 
+## 0.1.38 (14 December 2026)
+
+- Channels: **names for hashtag channels** the station hears but has no key for. A hashtag channel's key is made from its name, so the station tests a built-in list of common names against packets it has stored, and shows a name only when it really unlocks a packet. Found channels get an **Add** button.
+- Channels: a **Try hashtag names** box for your own guesses. Private channels use a random key and cannot be named this way.
+
 ## 0.1.37 (14 December 2026)
 
 - Channels: when the station can read a channel but the station radio does not have it, the page now says so and shows an **Add to radio** button. One click puts the channel in a free slot on the radio so you can send. Nothing goes on air. Before, sending just failed with a message that pointed to a button the page did not have.

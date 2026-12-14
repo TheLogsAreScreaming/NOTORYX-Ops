@@ -8,7 +8,7 @@ import { mergeLive, statusLabel, whoLabel, type Msg } from "../chat";
 import { useUnread } from "../useUnread";
 
 export default function Channels() {
-  const { data } = useApi<any>("/api/channels", 30000);
+  const { data, reload } = useApi<any>("/api/channels", 30000);
   const [sel, setSel] = useState<string | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const channel = sel ?? data?.channels?.[0]?.name ?? null;
@@ -78,18 +78,7 @@ export default function Channels() {
             ))}
           </div>
           <SarnegCard keys={keys} onChange={(k) => (saveKeys(k), setKeys(k))} />
-          {data?.unknown?.length > 0 && (
-            <div className="card">
-              <h2>Other channels heard</h2>
-              <div className="small muted" style={{ marginBottom: 6 }}>No key for these. Add one in the station settings to read them.</div>
-              {data.unknown.map((u: any) => (
-                <div key={u.hash} className="row small">
-                  <span className="mono">hash {u.hash}</span>
-                  <span className="faint">{u.packets_24h} packets today</span>
-                </div>
-              ))}
-            </div>
-          )}
+          {data?.unknown?.length > 0 && <OtherChannels unknown={data.unknown} onChange={reload} />}
         </div>
         <div className="card">
           <h2>{channel || "No channels"}</h2>
@@ -111,6 +100,89 @@ export default function Channels() {
       </div>
       )}
     </>
+  );
+}
+
+type Unknown = { hash: string; packets_24h: number; name?: string | null };
+
+/**
+ * Channels heard that the station has no key for. A hashtag channel's key comes from its name, so the
+ * station tests a built-in list of names, and any the user types, against packets it has stored.
+ */
+function OtherChannels({ unknown, onChange }: { unknown: Unknown[]; onChange: () => void }) {
+  const me = useMe();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const named = unknown.filter((u) => u.name);
+  const rest = unknown.filter((u) => !u.name);
+
+  function add(name: string) {
+    setNote(null);
+    api("/api/channels/add", { method: "POST", body: { channel: name } })
+      .then(() => {
+        setNote({ ok: true, text: `${name} added. New messages on it show from now on.` });
+        onChange();
+      })
+      .catch((err) => setNote({ ok: false, text: err.message }));
+  }
+
+  function tryNames(e: React.FormEvent) {
+    e.preventDefault();
+    const names = text.split(/[\s,]+/).filter(Boolean);
+    if (!names.length || busy) return;
+    setBusy(true);
+    setNote(null);
+    api<{ found: { hash: string; name: string }[] }>("/api/channels/guess", { method: "POST", body: { names } })
+      .then((r) => {
+        setNote(r.found.length
+          ? { ok: true, text: `Found: ${r.found.map((f) => f.name).join(", ")}.` }
+          : { ok: true, text: "None of those names match a channel heard today." });
+        if (r.found.length) {
+          setText("");
+          onChange();
+        }
+      })
+      .catch((err) => setNote({ ok: false, text: err.message }))
+      .finally(() => setBusy(false));
+  }
+
+  return (
+    <div className="card">
+      <h2>Other channels heard</h2>
+      <div className="small muted" style={{ marginBottom: 6 }}>
+        The station has no key for these, so it cannot read them. Names are never sent on air. A hashtag
+        channel can be found by testing its name; a private channel cannot.
+      </div>
+      {named.map((u) => (
+        <div key={u.hash} className="row small" style={{ alignItems: "center" }}>
+          <span><b>{u.name}</b> <span className="faint mono">hash {u.hash}</span></span>
+          <span className="faint">{u.packets_24h} packets today</span>
+          {me?.is_admin && <button type="button" onClick={() => add(u.name!)} aria-label={`Add ${u.name}`}>Add</button>}
+        </div>
+      ))}
+      {me?.can_change && (
+        <form onSubmit={tryNames} style={{ margin: "8px 0" }}>
+          <label className="small" htmlFor="try-names">Try hashtag names</label>
+          <div className="row">
+            <input id="try-names" style={{ flex: 1, minWidth: 120 }} value={text} placeholder="#hikers, #mytown" autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
+            <button type="submit" disabled={busy || !text.trim()}>{busy ? "Checking…" : "Check"}</button>
+          </div>
+        </form>
+      )}
+      {note && <div className={`small ${note.ok ? "" : "err"}`} role="status" style={{ marginBottom: 6 }}>{note.text}</div>}
+      {rest.length > 0 && (
+        <details>
+          <summary className="small">{rest.length} with no name found</summary>
+          {rest.map((u) => (
+            <div key={u.hash} className="row small">
+              <span className="mono">hash {u.hash}</span>
+              <span className="faint">{u.packets_24h} packets today</span>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
   );
 }
 
