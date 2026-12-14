@@ -11,6 +11,7 @@ let channelMsgs: Record<string, any[]> = {};
 let mtMsgs: any[] = [];
 let radioChannels: Record<string, number | null> = {};
 let freeSlots = 6;
+let unknown: { hash: string; packets_24h: number; name: string | null }[] = [];
 
 class FakeSocket {
   onopen: (() => void) | null = null;
@@ -32,7 +33,15 @@ function answer(path: string, method: string): unknown {
   if (p === "/api/auth/me") return { accounts_on: false, user: null, local: true, public_map: false, can_change: true, is_admin: true };
   if (p === "/api/addons") return [{ id: "meshtastic", name: "Meshtastic" }];
   if (p === "/api/channels")
-    return { channels: [{ name: "Public", hash: "11", messages: 2, last: 1000 }, { name: "#testing", hash: "22", messages: 1, last: 900 }], unknown: [] };
+    return { channels: [{ name: "Public", hash: "11", messages: 2, last: 1000 }, { name: "#testing", hash: "22", messages: 1, last: 900 }], unknown };
+  if (p === "/api/channels/guess" && method === "POST") {
+    unknown = unknown.map((u) => (u.hash === "7a" ? { ...u, name: "#hikers" } : u));
+    return { tried: 2, found: [{ hash: "7a", name: "#hikers", packets: 3 }] };
+  }
+  if (p === "/api/channels/add" && method === "POST") {
+    unknown = unknown.filter((u) => u.hash !== "18");
+    return { channel: "#weather", added: true };
+  }
   if (p === "/api/channels/radio" && method === "POST") {
     radioChannels = { ...radioChannels, "#testing": 2 };
     return { channel: "#testing", radio_slot: 2 };
@@ -61,6 +70,7 @@ beforeEach(() => {
   mtMsgs = [{ id: 1, received_at: 950, channel: 0, from_name: "Node C", from_id: "!00000003", text: "mt hello", hops: 1, snr: 4, sent: 0 }];
   radioChannels = { Public: 0, "#testing": null };
   freeSlots = 6;
+  unknown = [];
   localStorage.clear();
   vi.stubGlobal("WebSocket", FakeSocket as unknown as typeof WebSocket);
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
@@ -86,6 +96,30 @@ async function open(at = "/channels") {
 }
 
 describe("Channels page, MeshCore", () => {
+  it("names hashtag channels the station found, adds one, and tests typed names", async () => {
+    unknown = [
+      { hash: "18", packets_24h: 49, name: "#weather" },
+      { hash: "7a", packets_24h: 3, name: null },
+      { hash: "c4", packets_24h: 1, name: null },
+    ];
+    await open();
+    const card = (await screen.findByText("Other channels heard")).closest(".card") as HTMLElement;
+    expect(within(card).getByText("#weather")).toBeTruthy();
+    expect(within(card).getByText("2 with no name found")).toBeTruthy();
+
+    fireEvent.change(await within(card).findByLabelText("Try hashtag names"), { target: { value: "hikers, #mytown" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Check" }));
+    expect(await within(card).findByText("Found: #hikers.")).toBeTruthy();
+    expect(calls.find((c) => c.path === "/api/channels/guess")).toMatchObject({ body: { names: ["hikers", "#mytown"] } });
+    expect(await within(card).findByText("#hikers")).toBeTruthy();
+    expect(within(card).getByText("1 with no name found")).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Add #weather" }));
+    expect(await within(card).findByText(/#weather added/)).toBeTruthy();
+    expect(calls.find((c) => c.path === "/api/channels/add")).toMatchObject({ method: "POST", body: { channel: "#weather" } });
+    await waitFor(() => expect(within(card).queryByRole("button", { name: "Add #weather" })).toBeNull());
+  });
+
   it("offers Add to radio for a channel the radio does not hold, then lets you send", async () => {
     await open();
     await screen.findByText("good morning");

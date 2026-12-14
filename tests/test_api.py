@@ -190,3 +190,55 @@ def test_sent_message_matching(tmp_path):
     assert s.match_sent("Public", "Anyone", "late", "h4", 2000.0 + 601) is None
     assert s.waiting_sent("Public", 0) and s.waiting_sent("Public", 0)[0]["id"] == c
     assert s.waiting_sent("#x", 0) == []
+
+
+def test_finds_hashtag_channel_names(tmp_path):
+    import time
+
+    from notoryx_ops import channel_names, decoder
+    from notoryx_ops.channels import channel_hash, encrypt_group_text, hashtag_key
+
+    def packet(key, text, at):
+        return decoder.encode_packet(1, 0x05, [], encrypt_group_text(key, at, "Node A", text)).hex()
+
+    assert "#hiking" in channel_names.BUILT_IN and len(set(channel_names.BUILT_IN)) == len(channel_names.BUILT_IN)
+    assert channel_names.clean_name(" hikers ") == "#hikers" and channel_names.clean_name("two words") is None
+    with make(tmp_path) as c:
+        st = c.app.state.station
+        now = int(time.time())
+        private = bytes(range(16))
+        for i in range(3):
+            st.ingest.handle(packet(hashtag_key("#hiking"), f"built in {i}", now + i), "t", "test")
+            st.ingest.handle(packet(hashtag_key("#Ridge7"), f"typed {i}", now + i), "t", "test")
+            st.ingest.handle(packet(private, f"private {i}", now + i), "t", "test")
+        hashes = {n: channel_hash(k) for n, k in
+                  (("#hiking", hashtag_key("#hiking")), ("#Ridge7", hashtag_key("#Ridge7")), ("private", private))}
+        assert len(set(hashes.values())) == 3
+
+        # A name on the built-in list is found without asking. The others stay unnamed.
+        unknown = {u["hash"]: u for u in c.get("/api/channels").json()["unknown"]}
+        assert unknown[hashes["#hiking"]]["name"] == "#hiking"
+        assert unknown[hashes["#Ridge7"]]["name"] is None and unknown[hashes["private"]]["name"] is None
+
+        # A typed name is tried in a few spellings, and only counts when it authenticates a packet.
+        r = c.post("/api/channels/guess", json={"names": ["nothere", "ridge8"]}).json()
+        assert r["found"] == [] and r["tried"] == 2
+        r = c.post("/api/channels/guess", json={"names": ["ridge7"]}).json()
+        assert r["found"] == [{"hash": hashes["#Ridge7"], "name": "#Ridge7", "packets": 3}]
+        unknown = {u["hash"]: u for u in c.get("/api/channels").json()["unknown"]}
+        assert unknown[hashes["#Ridge7"]]["name"] == "#Ridge7" and unknown[hashes["private"]]["name"] is None
+
+        # A name whose hash byte matches but whose key is wrong is not reported.
+        finder = channel_names.NameFinder(st.store)
+        clash = next(f"#x{i}" for i in range(100000) if channel_hash(hashtag_key(f"#x{i}")) == hashes["private"])
+        assert finder.guess([clash], [hashes["private"]]) == []
+
+        # Adding it moves it to the station's channels, and new messages are read.
+        assert c.post("/api/channels/add", json={"channel": "two words"}).status_code == 400
+        assert c.post("/api/channels/add", json={"channel": "#hiking"}).json() == {"channel": "#hiking", "added": True}
+        assert c.post("/api/channels/add", json={"channel": "#hiking"}).json()["added"] is False
+        data = c.get("/api/channels").json()
+        assert "#hiking" in [ch["name"] for ch in data["channels"]]
+        assert hashes["#hiking"] not in [u["hash"] for u in data["unknown"]]
+        st.ingest.handle(packet(hashtag_key("#hiking"), "after add", now + 60), "t", "test")
+        assert [m["text"] for m in c.get("/api/messages?channel=%23hiking").json()] == ["after add"]

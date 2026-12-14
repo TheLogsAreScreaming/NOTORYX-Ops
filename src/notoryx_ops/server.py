@@ -12,7 +12,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from . import (
     analytics,
     battery,
+    channel_names,
     clusters,
     contactwarn,
     decoder,
@@ -59,6 +60,10 @@ MAX_CHANNEL_TEXT = 140  # bytes; the sender's name and ": " also go in the packe
 class SendIn(BaseModel):
     channel: str = Field(min_length=1, max_length=40)
     text: str = Field(min_length=1, max_length=300)
+
+
+class GuessIn(BaseModel):
+    names: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=200)
 
 
 class ChannelIn(BaseModel):
@@ -194,6 +199,7 @@ class DecodeIn(BaseModel):
 
 def create_app(cfg: Config, station: Station | None = None) -> FastAPI:
     st = station or Station(cfg)
+    name_finder = channel_names.NameFinder(st.store)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -737,11 +743,37 @@ def create_app(cfg: Config, station: Station | None = None) -> FastAPI:
             "SELECT channel_hash, COUNT(DISTINCT hash) n FROM packets WHERE channel_hash IS NOT NULL"
             " AND received_at >= ? GROUP BY channel_hash", (time.time() - 86400,))}
         known = {c.hash for c in st.channels}
+        names = name_finder.check([h for h in sorted(heard) if h not in known], known)
         return {
             "channels": [{"name": c.name, "hash": c.hash, "messages": (counts.get(c.name) or {}).get("n", 0),
                           "last": (counts.get(c.name) or {}).get("last")} for c in st.channels],
-            "unknown": [{"hash": h, "packets_24h": n} for h, n in sorted(heard.items()) if h not in known],
+            "unknown": [{"hash": h, "packets_24h": n, "name": (names.get(h) or {}).get("name")}
+                        for h, n in sorted(heard.items()) if h not in known],
         }
+
+    def unknown_hashes() -> list[str]:
+        known = {c.hash for c in st.channels}
+        return [r["channel_hash"] for r in st.store.q(
+            "SELECT DISTINCT channel_hash FROM packets WHERE channel_hash IS NOT NULL AND received_at >= ?",
+            (time.time() - 86400,)) if r["channel_hash"] not in known]
+
+    @app.post("/api/channels/guess", dependencies=[Depends(operator)])
+    def channels_guess(body: GuessIn):
+        """Test hashtag names against packets already stored. A name counts only when it authenticates a packet."""
+        hashes = unknown_hashes()
+        return {"tried": len(body.names), "found": name_finder.guess(body.names, hashes)}
+
+    @app.post("/api/channels/add", dependencies=[Depends(admin)])
+    async def channels_add(body: ChannelIn, request: Request):
+        """Add a hashtag channel to the station's settings so it is read from now on."""
+        name = channel_names.clean_name(body.channel)
+        if not name:
+            raise HTTPException(400, "That isn't a hashtag channel name.")
+        if any(c.name == name for c in st.channels):
+            return {"channel": name, "added": False}
+        await st.apply_settings({"channels": [*cfg.channel_keys, name]})
+        st.store.audit("channel_add", {"channel": name, "by": who(request)})
+        return {"channel": name, "added": True}
 
     @app.get("/api/channels/radio")
     async def channels_radio():
