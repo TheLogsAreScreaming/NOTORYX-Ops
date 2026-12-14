@@ -104,3 +104,56 @@ def test_send_channel_message(tmp_path):
         assert c.post("/api/channels/send", json={"channel": "Public", "text": "again"}).status_code == 429
         assert c.post("/api/channels/send", json={"channel": "Public", "text": "x" * 141}).status_code == 400
         assert c.post("/api/channels/send", json={"channel": "#nope", "text": "hi"}).status_code == 404
+
+
+def test_own_channel_messages_show_at_once_and_when_heard_back(tmp_path):
+    from notoryx_ops.radio import RadioError
+
+    with make(tmp_path) as c:
+        st = c.app.state.station
+        # The demo radio passes a sent message straight back, as a repeater would.
+        r = c.post("/api/channels/send", json={"channel": "Public", "text": "radio check one"})
+        assert r.status_code == 200 and r.json()["sent_id"]
+        mine = [m for m in c.get("/api/messages?channel=Public&limit=300").json() if m["text"] == "radio check one"]
+        assert len(mine) == 1 and mine[0]["own"] is True and not mine[0].get("pending")
+        assert mine[0]["sent_id"] == r.json()["sent_id"] and mine[0]["copies"] >= 1
+
+        # A message no repeater has passed back yet is still listed, marked as waiting.
+        sid = st.store.add_sent(mine[0]["received_at"] + 1, "Public", "nobody heard this", "Demo station radio")
+        rows = c.get("/api/messages?channel=Public&limit=300").json()
+        waiting = [m for m in rows if m.get("pending")]
+        assert [w["sent_id"] for w in waiting] == [sid] and waiting[0]["own"] and waiting[0]["hops"] is None
+        assert rows == sorted(rows, key=lambda m: m["received_at"], reverse=True)
+        assert not any(m.get("pending") for m in c.get("/api/messages?channel=%23other").json())
+
+        # A send the radio refuses leaves nothing behind.
+        async def refuse(key, text):
+            raise RadioError("no radio")
+        st.radio.send_channel = refuse
+        import time
+        time.sleep(3.1)  # the send route allows one message every three seconds
+        assert c.post("/api/channels/send", json={"channel": "Public", "text": "lost"}).status_code == 503
+        assert not st.store.q("SELECT 1 FROM sent_messages WHERE text = 'lost'")
+
+
+def test_sent_message_matching(tmp_path):
+    from notoryx_ops.store import Store
+
+    s = Store(":memory:")
+    a = s.add_sent(1000.0, "Public", "test", "Station")
+    b = s.add_sent(1010.0, "Public", "test", "Station")
+    # Someone else saying the same thing is not this station.
+    assert s.match_sent("Public", "Other", "test", "h0", 1011.0) is None
+    # Another channel or other words do not match either.
+    assert s.match_sent("#x", "Station", "test", "h0", 1011.0) is None
+    assert s.match_sent("Public", "Station", "tests", "h0", 1011.0) is None
+    # The oldest waiting one is taken first, and each is matched once.
+    assert s.match_sent("Public", "Station", "test", "h1", 1012.0) == a
+    assert s.match_sent("Public", "Station", "test", "h2", 1013.0) == b
+    assert s.match_sent("Public", "Station", "test", "h3", 1014.0) is None
+    assert s.sent_for(["h1", "h2", "zz"]) == {"h1": a, "h2": b}
+    # Too late to be the same message.
+    c = s.add_sent(2000.0, "Public", "late", None)
+    assert s.match_sent("Public", "Anyone", "late", "h4", 2000.0 + 601) is None
+    assert s.waiting_sent("Public", 0) and s.waiting_sent("Public", 0)[0]["id"] == c
+    assert s.waiting_sent("#x", 0) == []

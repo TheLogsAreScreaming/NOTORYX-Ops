@@ -576,7 +576,30 @@ def create_app(cfg: Config, station: Station | None = None) -> FastAPI:
                 (min(limit, 2000),),
             )
         rows = relay_attr.enrich_messages(st.store, rows, pre)
-        return regionlabel.annotate_messages(st.store, rows)
+        rows = regionlabel.annotate_messages(st.store, rows)
+        return own_messages(rows, channel, len(rows) >= min(limit, 2000))
+
+    def own_messages(rows: list[dict], channel: str | None, full: bool) -> list[dict]:
+        """Mark the messages this station sent, and add the ones no repeater has passed back yet.
+
+        `rows` is newest first. When the page is full, waiting messages older than its oldest row are left out
+        so they do not show up out of place."""
+        hashes = [r["packet_hash"] for r in rows]
+        mine = st.store.sent_for(hashes)
+        copies = st.store.copies(list(mine))
+        for r in rows:
+            sid = mine.get(r["packet_hash"])
+            r["own"] = sid is not None
+            if sid is not None:
+                r["sent_id"] = sid
+                r["copies"] = copies.get(r["packet_hash"], 1)
+        since = rows[-1]["received_at"] if rows and full else 0.0
+        waiting = [{"id": None, "sent_id": w["id"], "channel": w["channel"], "sender": w["sender"], "text": w["text"],
+                    "received_at": w["sent_at"], "hops": None, "own": True, "pending": True}
+                   for w in st.store.waiting_sent(channel, since)]
+        if not waiting:
+            return rows
+        return sorted(rows + waiting, key=lambda r: r["received_at"], reverse=True)
 
     sent_times: list[float] = []
 
@@ -598,15 +621,23 @@ def create_app(cfg: Config, station: Station | None = None) -> FastAPI:
             raise HTTPException(429, "Wait a few seconds between messages to save airtime.")
         if len(sent_times) >= 20:
             raise HTTPException(429, "That's 20 messages in 10 minutes. Wait a bit to save airtime.")
+        # Recorded before it goes out, so a copy that comes back at once still finds it.
+        sender = st.radio.info().get("name")
+        sent_id = st.store.add_sent(now, ch.name, text, sender)
         try:
             await st.radio.send_channel(ch.key, text)
         except RadioError as exc:
+            st.store.x("DELETE FROM sent_messages WHERE id = ?", (sent_id,))
             raise HTTPException(503, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
+            st.store.x("DELETE FROM sent_messages WHERE id = ?", (sent_id,))
             raise HTTPException(503, f"The radio didn't send it: {exc}") from exc
         sent_times.append(now)
+        if st.store.one("SELECT 1 AS x FROM sent_messages WHERE id = ? AND heard_at IS NULL", (sent_id,)):
+            st.hub.publish({"type": "message_sent", "sent_id": sent_id, "channel": ch.name, "sender": sender,
+                            "text": text, "received_at": now, "hops": None, "own": True, "pending": True})
         st.store.audit("channel_send", {"channel": ch.name, "length": len(text), "by": who(request)})
-        return {"sent": True, "channel": ch.name, "at": now}
+        return {"sent": True, "channel": ch.name, "at": now, "sent_id": sent_id}
 
     # ---- reach: trace, find a route, who can hear me ------------------------
     reach_times: list[float] = []

@@ -3,6 +3,14 @@
 What changed in each NOTORYX Ops build. Test builds are published as `v<version>-test.<n>`.
 Written from the git history; versions with no notes were version bumps that shipped the changes above them.
 
+## 0.1.36 (13 December 2026)
+
+- Channels: a MeshCore message you send **shows straight away** as "This station". It says "sent, not heard back yet" until a repeater passes it on, then "heard back" with the hop count and how many copies the station heard.
+- Channels: a dot marks channels with **new messages** since you last opened them (MeshCore and Meshtastic).
+- Meshtastic add-on 0.1.7: a new message is added to the open chat on its own. The page no longer fetches the whole list for each one.
+- Mac app: the station log is **kept small**. Past 2 MB it is set aside when the app starts, and two older files are kept.
+- More automatic tests for the dashboard, and the release build now runs them.
+
 ## 0.1.35 (12 December 2026)
 
 - Channels: the message list scrolls inside its own box and opens on the newest message, so the **send box is always in view** (MeshCore and Meshtastic tabs). It follows new messages unless you have scrolled back to read.

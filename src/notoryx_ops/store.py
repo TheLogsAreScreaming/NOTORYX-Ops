@@ -13,6 +13,8 @@ from typing import Any
 from .decoder import valid_position
 
 SCHEMA_VERSION = 4
+# How long a sent channel message waits to be matched with the copy a repeater passes back.
+SENT_MATCH_WINDOW_S = 600.0
 
 # SQL conditions that leave out nodes on the ignore list. A packet without a node key
 # (anything but an advert) can't be tied to one node, so it always stays.
@@ -84,6 +86,18 @@ CREATE TABLE IF NOT EXISTS messages (
   hops INTEGER
 );
 CREATE INDEX IF NOT EXISTS messages_time ON messages(received_at);
+
+-- Channel messages this station sent. heard_at and packet_hash fill in when a repeater passes one back.
+CREATE TABLE IF NOT EXISTS sent_messages (
+  id INTEGER PRIMARY KEY,
+  sent_at REAL NOT NULL,
+  channel TEXT NOT NULL,
+  text TEXT NOT NULL,
+  sender TEXT,
+  heard_at REAL,
+  packet_hash TEXT
+);
+CREATE INDEX IF NOT EXISTS sent_messages_time ON sent_messages(sent_at);
 
 CREATE TABLE IF NOT EXISTS repeaters (
   id INTEGER PRIMARY KEY,
@@ -290,6 +304,7 @@ class Store:
         jobs = [
             ("packets", "received_at < ?", now - packet_days * 86400),
             ("messages", "received_at < ?", now - packet_days * 86400),
+            ("sent_messages", "sent_at < ?", now - packet_days * 86400),
             ("repeater_status", "polled_at < ?", now - history_days * 86400),
             ("alerts", "resolved_at IS NOT NULL AND resolved_at < ?", now - history_days * 86400),
         ]
@@ -449,6 +464,53 @@ class Store:
                 (packet_hash, now, channel, sender, text, sent_ts, hops),
             )
             return cur.rowcount > 0
+
+    def add_sent(self, now: float, channel: str, text: str, sender: str | None) -> int:
+        """Remember a channel message this station just sent, so the chat can show it straight away."""
+        return self.ins("INSERT INTO sent_messages(sent_at, channel, text, sender) VALUES (?,?,?,?)",
+                        (now, channel, text, sender))
+
+    def match_sent(self, channel: str, sender: str | None, text: str, packet_hash: str, now: float,
+                   window_s: float = SENT_MATCH_WINDOW_S) -> int | None:
+        """A message was just heard. If it is one this station sent and has not heard back yet, mark it heard.
+
+        The oldest waiting message with the same channel and text wins. When both sender names are known they
+        must match, so someone else saying the same thing is not taken for this station."""
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT id, sender FROM sent_messages WHERE heard_at IS NULL AND channel = ? AND text = ?"
+                " AND sent_at >= ? AND sent_at <= ? ORDER BY sent_at", (channel, text, now - window_s, now + 5),
+            ).fetchall()
+            for row in rows:
+                if row["sender"] and sender and row["sender"] != sender:
+                    continue
+                self.db.execute("UPDATE sent_messages SET heard_at = ?, packet_hash = ? WHERE id = ?",
+                                (now, packet_hash, row["id"]))
+                return row["id"]
+        return None
+
+    def sent_for(self, hashes: list[str]) -> dict[str, int]:
+        """packet hash -> sent message id, for the heard messages that this station sent."""
+        if not hashes:
+            return {}
+        marks = ",".join("?" * len(hashes))
+        return {r["packet_hash"]: r["id"] for r in self.q(
+            f"SELECT id, packet_hash FROM sent_messages WHERE packet_hash IN ({marks})", hashes)}
+
+    def waiting_sent(self, channel: str | None, since: float) -> list[dict[str, Any]]:
+        """Sent messages that no repeater has passed back yet."""
+        if channel:
+            return self.q("SELECT * FROM sent_messages WHERE heard_at IS NULL AND channel = ? AND sent_at >= ?"
+                          " ORDER BY sent_at", (channel, since))
+        return self.q("SELECT * FROM sent_messages WHERE heard_at IS NULL AND sent_at >= ? ORDER BY sent_at", (since,))
+
+    def copies(self, hashes: list[str]) -> dict[str, int]:
+        """How many times each packet was heard (each repeater that passed it on is one copy)."""
+        if not hashes:
+            return {}
+        marks = ",".join("?" * len(hashes))
+        return {r["hash"]: r["n"] for r in self.q(
+            f"SELECT hash, COUNT(*) AS n FROM packets WHERE hash IN ({marks}) GROUP BY hash", hashes)}
 
     # ---- fleet ---------------------------------------------------------
     def repeaters(self, include_password=False) -> list[dict[str, Any]]:

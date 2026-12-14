@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ago, api, clock, useApi, useLive } from "../api";
 import { decodeMessage, encode, isSarneg, loadKeys, parseKeys, SARNEG_MARKER, saveKeys, wordFor, type SarnegKeys } from "../sarneg";
 import { useMe } from "../auth";
 import { MeshTabs, MeshtasticChannels, useMeshTab } from "../components/Meshtastic";
 import { useStickToEnd } from "../chatScroll";
-
-type Msg = { id?: number; channel: string; sender: string | null; text: string; received_at: number; hops: number };
+import { mergeLive, statusLabel, whoLabel, type Msg } from "../chat";
+import { useUnread } from "../useUnread";
 
 export default function Channels() {
   const { data } = useApi<any>("/api/channels", 30000);
@@ -22,8 +22,16 @@ export default function Channels() {
     api<Msg[]>(`/api/messages?channel=${encodeURIComponent(channel)}&limit=300`).then((m) => setMsgs(m.reverse()));
   }, [channel]);
 
-  useLive((ev) => {
-    if (ev.type === "message" && ev.channel === channel) setMsgs((m) => [...m, ev as unknown as Msg].slice(-500));
+  const chans = useMemo(
+    () => (data?.channels ? (data.channels as any[]).map((c) => ({ key: `meshcore:${c.name}`, last: c.last as number | null })) : null),
+    [data],
+  );
+  const { unread, bump } = useUnread(chans, mesh === "meshcore" && channel ? `meshcore:${channel}` : null);
+
+  useLive((ev: any) => {
+    if (ev.type !== "message" && ev.type !== "message_sent") return;
+    setMsgs((m) => mergeLive(m, ev, channel));
+    if (ev.type === "message" && typeof ev.channel === "string") bump(`meshcore:${ev.channel}`, ev.received_at);
   });
 
   return (
@@ -54,7 +62,10 @@ export default function Channels() {
                   color: c.name === channel ? "var(--accent)" : undefined,
                 }}
               >
-                <div>{c.name}</div>
+                <div style={unread(`meshcore:${c.name}`) ? { fontWeight: 700 } : undefined}>
+                  {c.name}
+                  {unread(`meshcore:${c.name}`) && <span className="unread-dot" role="img" aria-label="new messages" />}
+                </div>
                 <div className="small faint">{c.messages} messages · {ago(c.last)}</div>
               </button>
             ))}
@@ -78,10 +89,10 @@ export default function Channels() {
           <div className="chat" aria-live="polite" ref={chat} tabIndex={0} aria-label={`Messages on ${channel || "this channel"}`}>
             {msgs.length === 0 && <div className="empty">No messages on this channel yet.</div>}
             {msgs.map((m, i) => (
-              <div className="msg" key={m.id ?? `${m.received_at}-${i}`}>
+              <div className={m.own ? "msg own" : "msg"} key={m.id ?? (m.sent_id != null ? `s${m.sent_id}` : `${m.received_at}-${i}`)}>
                 <div className="row">
-                  <span className="who">{m.sender || "Unknown"}</span>
-                  <span className="faint small">{clock(m.received_at)} · {m.hops} hops</span>
+                  <span className="who">{whoLabel(m)}</span>
+                  <span className="faint small">{[clock(m.received_at), statusLabel(m)].filter(Boolean).join(" · ")}</span>
                 </div>
                 <div>{m.text}</div>
                 {isSarneg(m.text) && <SarnegLine text={m.text} at={m.received_at} keys={keys} />}
@@ -120,7 +131,7 @@ function Compose({ channel, keys }: { channel: string; keys: SarnegKeys | null }
     api("/api/channels/send", { method: "POST", body: { channel, text: out } })
       .then(() => {
         setText("");
-        setNote({ ok: true, text: "Sent. It shows up above when a repeater passes it back to the station." });
+        setNote({ ok: true, text: "Sent. It is marked heard back when a repeater passes it on." });
       })
       .catch((err) => setNote({ ok: false, text: err.message }))
       .finally(() => setBusy(false));

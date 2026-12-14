@@ -188,6 +188,8 @@ tr.sel td { background: var(--accent-bg); }
 .chat > * { flex-shrink: 0; }
 .msg { background: var(--panel-2); border-radius: var(--radius); padding: 6px 10px; }
 .msg .who { font-weight: 600; font-size: 13px; }
+.msg.own { border-left: 3px solid var(--accent); }
+.unread-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .spark { display: flex; align-items: flex-end; gap: 1px; height: 28px; }
 .spark i { flex: 1; background: linear-gradient(180deg, var(--accent), var(--accent-2)); opacity: 0.8; min-height: 1px; border-radius: 2px 2px 0 0; }
 .u-legend { display: none; }
