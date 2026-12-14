@@ -22,7 +22,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-__version__ = "0.1.6"
+__version__ = "0.1.7"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt_templates (
@@ -132,10 +132,11 @@ class MeshtasticAddon:
     def add_message(self, sent: bool = False, **row: Any) -> None:
         row = {"received_at": time.time(), "sent": int(sent), **row}
         cols = ", ".join(row)
-        self.store.x(f"INSERT INTO mt_messages({cols}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+        row_id = self.store.ins(f"INSERT INTO mt_messages({cols}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
         keep = time.time() - 86400 * max(1, int(getattr(self.station.cfg, "packet_retention_days", 14)))
         self.store.x("DELETE FROM mt_messages WHERE received_at < ?", (keep,))
-        self.station.hub.publish({"type": "mt_message", "channel": row["channel"]})
+        # The whole row goes out, so an open dashboard adds this one message instead of asking for the list again.
+        self.station.hub.publish({"type": "mt_message", "channel": row["channel"], "message": {"id": row_id, **row}})
 
     def start(self) -> None:
         self.link.start()

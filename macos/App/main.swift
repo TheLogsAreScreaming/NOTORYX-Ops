@@ -58,8 +58,25 @@ func stopProcess(_ p: Process, seconds: Double = 8) {
     }
 }
 
+/// Keeps the station log from growing without end. When the file passes `limit` bytes it becomes
+/// station.log.1 (and the one before it station.log.2, up to `keep` old files); the oldest is dropped.
+/// Runs when the app starts, before the station opens the log.
+func rotateLog(_ url: URL, limit: Int = 2_000_000, keep: Int = 2) {
+    let fm = FileManager.default
+    guard let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber, size.intValue > limit else { return }
+    func old(_ n: Int) -> URL { URL(fileURLWithPath: url.path + ".\(n)") }
+    try? fm.removeItem(at: old(keep))
+    if keep > 1 {
+        for n in stride(from: keep - 1, through: 1, by: -1) where fm.fileExists(atPath: old(n).path) {
+            try? fm.moveItem(at: old(n), to: old(n + 1))
+        }
+    }
+    try? fm.moveItem(at: url, to: old(1))
+}
+
 func openLog() -> FileHandle? {
     try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+    rotateLog(logURL)
     if !FileManager.default.fileExists(atPath: logURL.path) {
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
     }

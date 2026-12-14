@@ -1,6 +1,6 @@
 # NOTORYX Ops plan
 
-Status: 2026-12-12. Latest test build 0.1.35 (12 December 2026). Milestones 1-5 are built. Live packets, the map and hazard reports are checked on a real station with a MeshCore radio; see the README for what is and isn't checked on hardware. Changes per build are in [CHANGELOG.md](../CHANGELOG.md).
+Status: 2026-12-13. Latest test build 0.1.36 (13 December 2026). Milestones 1-5 are built. Live packets, the map and hazard reports are checked on a real station with a MeshCore radio; see the README for what is and isn't checked on hardware. Changes per build are in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Parts
 

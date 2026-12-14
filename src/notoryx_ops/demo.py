@@ -351,7 +351,7 @@ class DemoRadio:
         idx = await self.find_slot(key)
         if idx is None:
             raise RadioError("That channel isn't set up on the station radio.")
-        payload = encrypt_group_text(key, int(time.time()), "Demo station", text)
+        payload = encrypt_group_text(key, int(time.time()), self.info()["name"], text)
         self.net.emit(decoder.encode_packet(1, 0x05, self.net._path(1), payload))
         return idx
 

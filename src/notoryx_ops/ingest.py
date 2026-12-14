@@ -143,9 +143,12 @@ class Ingest:
                     log.exception("couldn't read a field message")
             if fresh:
                 relay_path = pkt.path
+                # One of this station's own messages coming back through a repeater?
+                sent_id = self.store.match_sent(message.channel, message.sender, message.text, pkt.packet_hash, now)
                 self.hub.publish({"type": "message", "channel": message.channel, "sender": message.sender,
                                   "text": message.text, "received_at": now, "hops": pkt.hops,
-                                  "relay_path": relay_path})
+                                  "relay_path": relay_path, "own": sent_id is not None, "sent_id": sent_id,
+                                  "copies": 1})
 
         event = {"type": "packet", "repeat": repeat, **row}
         if pkt.advert:

@@ -30,7 +30,7 @@ With a touchscreen on the Pi, the station can run its own screen with no compute
 4. It sets itself up on first launch (about a minute), starts the station and shows the dashboard in its own window. Closing the window keeps the station running; click the Dock icon to bring it back. **Quit** (Cmd-Q) stops the station. **Stop station** on the Station page stops it too and offers to start it again.
 5. The NOTORYX Ops menu has Edit Settings, Show Station Log and Start or Restart Station. The Go menu jumps to each page (Cmd-1 to Cmd-9), and View has zoom, reload and Open in Browser.
 
-Settings: `~/Library/Application Support/NOTORYX Ops/config.toml`. Log: `station.log` in the same folder.
+Settings: `~/Library/Application Support/NOTORYX Ops/config.toml`. Log: `station.log` in the same folder. The Mac app keeps it under about 2 MB; older entries are in `station.log.1` and `station.log.2`.
 
 ### Docker
 
