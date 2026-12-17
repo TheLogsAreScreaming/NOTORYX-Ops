@@ -1,10 +1,12 @@
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { useApi, useConnected } from "./api";
+import { useEffect, useState } from "react";
+import { useApi, useConnected, useLive } from "./api";
 import { LookButton } from "./components/ThemePicker";
 import LiveMap from "./pages/LiveMap";
 import Packets from "./pages/Packets";
 import Nodes from "./pages/Nodes";
 import Channels from "./pages/Channels";
+import Messages from "./pages/Messages";
 import Fleet from "./pages/Fleet";
 import Observers from "./pages/Observers";
 import Coverage from "./pages/Coverage";
@@ -21,7 +23,7 @@ import Kiosk, { batteryPercent } from "./pages/Kiosk";
 import { signOut, useMe } from "./auth";
 
 const NAV: [string, [string, string][]][] = [
-  ["Live", [["/", "Live map"], ["/packets", "Packets"], ["/nodes", "Nodes"], ["/channels", "Channels"]]],
+  ["Live", [["/", "Live map"], ["/packets", "Packets"], ["/nodes", "Nodes"], ["/channels", "Channels"], ["/messages", "Messages"]]],
   ["Network", [["/observers", "Observers"], ["/coverage", "Coverage"], ["/analytics", "Analytics"], ["/reach", "Reach"], ["/field", "Field work"]]],
   ["Fleet", [["/fleet", "My fleet"], ["/alerts", "Alerts"]]],
   ["System", [["/station", "Station"], ["/kiosk", "Kiosk screen"], ["/settings", "Settings"]]],
@@ -43,6 +45,7 @@ function Dashboard() {
   const me = useMe();
   const live = useConnected();
   const { data: open } = useApi<any[]>("/api/alerts?open=true", 30000);
+  const unread = useUnreadDms();
   const { data: info } = useApi<any>("/api/station", 15000);
   const { data: addons } = useApi<any[]>("/api/addons");
   const { data: health } = useApi<any>("/api/station/radio", 120000);
@@ -65,6 +68,7 @@ function Dashboard() {
               <NavLink key={to} to={to} end={to === "/"}>
                 {label}
                 {to === "/alerts" && open && open.length > 0 && <span className="count pill warn">{open.length}</span>}
+                {to === "/messages" && unread > 0 && <span className="count pill warn" aria-label={`${unread} unread`}>{unread}</span>}
               </NavLink>
             ))}
           </div>
@@ -111,6 +115,7 @@ function Dashboard() {
           <Route path="/packets" element={<Packets />} />
           <Route path="/nodes" element={<Nodes />} />
           <Route path="/channels" element={<Channels />} />
+          <Route path="/messages" element={<Messages />} />
           <Route path="/fleet" element={<Fleet />} />
           <Route path="/observers" element={<Observers />} />
           <Route path="/coverage" element={<Coverage />} />
@@ -125,4 +130,17 @@ function Dashboard() {
       </main>
     </div>
   );
+}
+
+/** Unread direct messages, kept current by live events. */
+function useUnreadDms(): number {
+  const { data } = useApi<any>("/api/dms", 60000);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    setN(data?.unread || 0);
+  }, [data]);
+  useLive((ev) => {
+    if ((ev.type === "dm" || ev.type === "dm_read") && typeof ev.unread === "number") setN(ev.unread as number);
+  });
+  return n;
 }
